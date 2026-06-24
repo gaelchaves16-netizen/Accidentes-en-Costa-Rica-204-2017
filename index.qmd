@@ -1,0 +1,209 @@
+---
+title: "Accidentes 2014-2017"
+author: "Gael Chaves Leiva"
+format:
+  dashboard:
+    orientation: rows
+lang: es
+theme: yeti
+---
+
+```{r}
+library(tidyverse)
+library(sf)
+library(leaflet)
+library(plotly)
+library(DT)
+library(tmap)
+
+tmap_mode("view")
+```
+
+```{r}
+# Cargar datos
+accidentes <- read_csv("datos_accidentes2014-2017.csv", show_col_types = FALSE)
+
+cantones <- st_read(
+  "cantones-simplificados.gpkg",
+  quiet = TRUE
+)
+```
+
+```{r}
+# Preparación y análisis
+
+accidentes_canton <-
+  accidentes |>
+  count(`Cantón:`, name = "total_accidentes")
+
+cantones_accidentes <-
+  left_join(
+    cantones,
+    accidentes_canton,
+    by = c("CANTÓN" = "Cantón:")
+  ) |>
+  replace_na(list(total_accidentes = 0))
+
+total_accidentes <- nrow(accidentes)
+total_cantones <- n_distinct(accidentes$`Cantón:`)
+
+top_canton <-
+  accidentes |>
+  count(`Cantón:`) |>
+  arrange(desc(n))
+
+max_accidentes <- max(top_canton$n)
+
+canton_top <-
+  top_canton |>
+  filter(n == max_accidentes) |>
+  pull(`Cantón:`) |>
+  paste(collapse = ", ")
+```
+
+## Row {height=15%}
+
+```{r}
+#| content: valuebox
+#| title: "Total de accidentes"
+
+list(
+  icon = "car-front",
+  color = "danger",
+  value = total_accidentes
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Cantones registrados"
+
+list(
+  icon = "geo-alt",
+  color = "primary",
+  value = total_cantones
+)
+```
+
+```{r}
+#| content: valuebox
+
+list(
+  icon = "trophy",
+  color = "success",
+  title = paste0("Cantón con más accidentes (", max_accidentes, ")"),
+  value = canton_top
+)
+```
+
+## Row {height=40%}
+
+### Column {width=60%}
+
+```{r}
+#| title: "Accidentes por cantón"
+
+pal <- colorNumeric(
+  palette = "Reds",
+  domain = cantones_accidentes$total_accidentes
+)
+
+leaflet(cantones_accidentes) |>
+  addProviderTiles(providers$OpenStreetMap, group = "OSM") |>
+  addProviderTiles(providers$CartoDB.Positron, group = "CartoDB") |>
+  addProviderTiles(providers$Esri.WorldImagery, group = "Esri") |>
+  addPolygons(
+    fillColor = ~pal(total_accidentes),
+    fillOpacity = 0.8,
+    color = "black",
+    weight = 1,
+    popup = ~paste(
+      "<b>Cantón:</b>", CANTÓN,
+      "<br><b>Accidentes:</b>", total_accidentes
+    ),
+    group = "Accidentes"
+  ) |>
+  addLayersControl(
+    baseGroups = c("OSM", "CartoDB", "Esri"),
+    overlayGroups = c("Accidentes"),
+    options = layersControlOptions(collapsed = FALSE)
+  ) |>
+  addLegend(
+    pal = pal,
+    values = ~total_accidentes,
+    title = "Cantidad de accidentes"
+  )
+```
+### Column {width=40%}
+
+```{r}
+#| title: "Top 10 cantones con más accidentes"
+
+top10 <-
+  accidentes |>
+  count(`Cantón:`) |>
+  slice_max(n, n = 10)
+
+grafico1 <- ggplot(
+  top10,
+  aes(
+    x = reorder(`Cantón:`, n),
+    y = n
+  )
+) +
+  geom_col(fill = "red") +
+  coord_flip() +
+  labs(
+    x = "Cantón",
+    y = "Accidentes"
+  )
+
+ggplotly(grafico1)
+```
+## Row {height=45%}
+
+### Column {width=50%}
+
+```{r}
+#| title: "Accidentes por año"
+
+grafico2 <-
+  accidentes |>
+  count(`Año:`) |>
+  ggplot(
+    aes(
+      x = factor(`Año:`),
+      y = n
+    )
+  ) +
+  geom_col(fill = "skyblue") +
+  labs(
+    x = "Año",
+    y = "Cantidad"
+  )
+
+ggplotly(grafico2)
+```
+
+### Column {width=50%}
+
+```{r}
+#| title: "Tabla de accidentes"
+
+tabla_accidentes <-
+  accidentes |>
+  select(
+    `Año:`,
+    `Provincia:`,
+    `Cantón:`,
+    `Clase de accidente:`,
+    `Tipo de accidente:`
+  )
+
+datatable(
+  tabla_accidentes,
+  options = list(
+    pageLength = 10
+  )
+)
+```
